@@ -47,6 +47,12 @@ DEVICE_SWITCH_DESCRIPTIONS = [
     ),
 ]
 
+KEEP_CONNECTED_DESCRIPTION = SwitchEntityDescription(
+    key="keep_connected",
+    translation_key="keep_connected",
+    entity_category=EntityCategory.CONFIG,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -68,6 +74,9 @@ async def async_setup_entry(
             BeurerDeviceSwitch(coordinator, name, desc)
             for desc in DEVICE_SWITCH_DESCRIPTIONS
         ]
+    )
+    entities.append(
+        BeurerKeepConnectedSwitch(coordinator, name, KEEP_CONNECTED_DESCRIPTION)
     )
 
     async_add_entities(entities)
@@ -263,3 +272,70 @@ class BeurerDeviceSwitch(CoordinatorEntity[BeurerDataUpdateCoordinator], SwitchE
             await self._instance.set_feedback(False)
         elif self.entity_description.key == "fade":
             await self._instance.set_fade(False)
+
+
+class BeurerKeepConnectedSwitch(
+    CoordinatorEntity[BeurerDataUpdateCoordinator], SwitchEntity, RestoreEntity
+):
+    """Hold the BLE link while the lamp is dark, or release it.
+
+    A TL100 shows a faint white/blue glow while any BLE client is connected,
+    also with both light channels off. Off, the link of a dark lamp is dropped
+    after a short idle time and commands connect on demand (about 2 s); the
+    lamp's own power button is then not seen until the next command.
+    """
+
+    _attr_has_entity_name: bool = True
+
+    def __init__(
+        self,
+        coordinator: BeurerDataUpdateCoordinator,
+        name: str,
+        description: SwitchEntityDescription,
+    ) -> None:
+        """Initialize the switch."""
+        super().__init__(coordinator)
+        self._instance = coordinator.instance
+        self._device_name = name
+        self.entity_description = description
+        self._attr_unique_id = f"{format_mac(self._instance.mac)}_{description.key}"
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the setting; the startup connection is made elsewhere."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None and last_state.state == "off":
+            await self._instance.set_keep_connected(False)
+
+    @property
+    def available(self) -> bool:
+        """A setting, usable while the link is released."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the link is held while the lamp is dark."""
+        return self._instance.keep_connected
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return device info for device registry."""
+        mac = format_mac(self._instance.mac)
+        return DeviceInfo(
+            identifiers={(DOMAIN, mac)},
+            name=self._device_name,
+            manufacturer="Beurer",
+            model=detect_model(self._device_name),
+            sw_version=VERSION,
+            connections={(CONNECTION_BLUETOOTH, mac)},
+        )
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Connect now and keep the link."""
+        await self._instance.set_keep_connected(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Release the link whenever the lamp is dark."""
+        await self._instance.set_keep_connected(False)
+        self.async_write_ha_state()

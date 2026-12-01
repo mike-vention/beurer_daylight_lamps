@@ -6,7 +6,7 @@ import logging
 from typing import Final
 
 DOMAIN: Final = "beurer_daylight_lamps"
-VERSION: Final = "1.37.2"
+VERSION: Final = "1.38.0"
 
 # Color temperature at or above which light.turn_on and presets use the native
 # white LEDs (TL100 daylight is 5300 K) instead of emulating it with RGB.
@@ -115,6 +115,9 @@ TURN_OFF_DELAY: Final = 0.15  # Short delay after turn off sequence
 # Copies of one button press arrive within milliseconds; a second real press
 # takes longer than this.
 BUTTON_EVENT_DEDUPE_WINDOW: Final = 0.5
+# With "keep connected" off, a dark lamp's link is dropped after this idle
+# time: a TL100 lights a faint white/blue glow while a BLE client is connected.
+IDLE_DISCONNECT_DELAY: Final = 10.0
 # Wait after BLE connect before the first GATT op. Beurer firmware aborts
 # the GATT subscribe ("changed connection status while waiting for
 # BluetoothGATTNotifyResponse") if issued immediately after the link is

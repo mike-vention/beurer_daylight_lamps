@@ -218,6 +218,9 @@
             },
             "fade": {
                 "name": "Sanfter Uebergang"
+            },
+            "keep_connected": {
+                "name": "Verbindung halten"
             }
         }
     },

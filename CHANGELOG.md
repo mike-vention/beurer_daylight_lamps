@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.0] - 2026-12-01
+
+### Added
+
+- **"Keep connected" switch** (config entity, on by default): a TL100 shows a faint white/blue glow while any BLE client is connected, even with both channels off. With the switch off, the link of a dark lamp is dropped 10 s after the last command, the lamp is not reconnected or polled while dark, and the light reports `off` (not `unknown`). Any command connects on demand (about 2 s) and keeps the link while the lamp is lit. Turning the switch on connects at once. Typical use: switch off at bedtime, on before a wake-up ramp. While released, presses of the lamp's own power button are not seen until the next command.
+
 ## [1.37.2] - 2026-12-01
 
 ### Fixed

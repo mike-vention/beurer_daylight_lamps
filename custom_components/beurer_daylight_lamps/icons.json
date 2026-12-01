@@ -71,6 +71,12 @@
           "on": "mdi:brightness-auto",
           "off": "mdi:brightness-5"
         }
+      },
+      "keep_connected": {
+        "default": "mdi:bluetooth-connect",
+        "state": {
+          "off": "mdi:bluetooth-off"
+        }
       }
     }
   },

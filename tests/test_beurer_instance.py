@@ -2253,3 +2253,110 @@ class TestPowerButtonAndLocalControl:
 
         assert instance._light_on is light_on
         assert instance._color_on is color_on
+
+
+class TestKeepConnected:
+    """'Keep connected' off: a dark lamp's link is released.
+
+    A TL100 lights a faint white/blue glow while a BLE client is connected,
+    also with both channels off.
+    """
+
+    @pytest.fixture
+    def instance(self):
+        """Create a connected, dark instance with 'keep connected' off."""
+        from custom_components.beurer_daylight_lamps.beurer_daylight_lamps import (
+            BeurerInstance,
+        )
+
+        device = MagicMock()
+        device.address = "AA:BB:CC:DD:EE:FF"
+        device.name = "TL100"
+        lamp = BeurerInstance(device)
+        lamp._available = True
+        lamp._ever_connected = True
+        lamp._keep_connected = False
+        lamp._client = MagicMock()
+        lamp._client.is_connected = True
+        lamp._client.disconnect = AsyncMock()
+        lamp._client.stop_notify = AsyncMock()
+        return lamp
+
+    @pytest.mark.asyncio
+    async def test_dark_lamp_link_is_released_and_reported_off(self, instance):
+        """Releasing the link leaves the light 'off', not 'unknown'."""
+        await instance._release_link()
+
+        instance._client.disconnect.assert_awaited_once()
+        assert instance._link_released is True
+        assert instance.is_on is False
+
+    @pytest.mark.asyncio
+    async def test_lit_lamp_keeps_its_link(self, instance):
+        """A lit lamp (e.g. the morning ramp) is never disconnected."""
+        instance._light_on = True
+
+        await instance._release_link()
+
+        instance._client.disconnect.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_kept_link_is_not_released(self, instance):
+        """With the setting on, a dark lamp stays connected."""
+        instance._keep_connected = True
+
+        await instance._release_link()
+
+        instance._client.disconnect.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_idle_timer_starts_only_when_release_allowed(self, instance):
+        """The countdown runs for a dark lamp and is cleared once it is lit."""
+        instance._schedule_idle_disconnect()
+        assert instance._idle_disconnect_handle is not None
+
+        instance._color_on = True
+        instance._schedule_idle_disconnect()
+        assert instance._idle_disconnect_handle is None
+
+    def test_dropped_link_of_dark_lamp_is_not_reconnected(self, instance):
+        """After the power button switched it off, the lamp stays disconnected."""
+        with patch.object(instance, "_safe_create_task") as create_task:
+            instance._on_disconnect(instance._client)
+
+        names = [call.args[1] for call in create_task.call_args_list]
+        for call in create_task.call_args_list:
+            call.args[0].close()  # coroutines handed to the mock never run
+        assert "beurer_disconnect_reconnect" not in names
+        assert instance.is_on is False
+
+    def test_dropped_link_reconnects_when_kept(self, instance):
+        """With the setting on, a dropped link is re-established as before."""
+        instance._keep_connected = True
+        with patch.object(instance, "_safe_create_task") as create_task:
+            instance._on_disconnect(instance._client)
+
+        names = [call.args[1] for call in create_task.call_args_list]
+        for call in create_task.call_args_list:
+            call.args[0].close()  # coroutines handed to the mock never run
+        assert "beurer_disconnect_reconnect" in names
+
+    @pytest.mark.asyncio
+    async def test_poll_does_not_connect_released_lamp(self, instance):
+        """Polling must not light the glow again by connecting."""
+        instance._client.is_connected = False
+        with patch.object(instance, "connect", AsyncMock()) as connect:
+            await instance.update()
+            await instance._auto_reconnect()
+
+        connect.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_switching_on_connects_now(self, instance):
+        """Turning the setting on connects at once, e.g. before the ramp."""
+        instance._client.is_connected = False
+        with patch.object(instance, "connect", AsyncMock(return_value=True)) as connect:
+            await instance.set_keep_connected(True)
+
+        connect.assert_awaited_once()
+        assert instance.keep_connected is True

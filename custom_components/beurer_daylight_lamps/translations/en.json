@@ -197,6 +197,9 @@
             },
             "fade": {
                 "name": "Fade"
+            },
+            "keep_connected": {
+                "name": "Keep connected"
             }
         }
     },

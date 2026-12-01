@@ -11,6 +11,7 @@ from homeassistant.core import State
 from custom_components.beurer_daylight_lamps.switch import (
     SWITCH_DESCRIPTIONS,
     BeurerAdaptiveLightingSwitch,
+    BeurerKeepConnectedSwitch,
     async_setup_entry,
 )
 from tests.conftest import create_mock_coordinator
@@ -453,8 +454,9 @@ class TestAsyncSetupEntry:
         await async_setup_entry(mock_hass, mock_entry, capture_entities)
 
         # Should create 3 entities: adaptive_lighting + feedback_sound + fade
-        assert len(added_entities) == 3
+        assert len(added_entities) == 4
         assert isinstance(added_entities[0], BeurerAdaptiveLightingSwitch)
+        assert isinstance(added_entities[3], BeurerKeepConnectedSwitch)
 
     @pytest.mark.asyncio
     async def test_uses_default_name(self, mock_coordinator: MagicMock) -> None:
