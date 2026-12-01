@@ -60,6 +60,7 @@ if TYPE_CHECKING:
 from .const import (
     # Adapter failure constants
     ADAPTER_FAILURE_COOLDOWN,
+    BUTTON_EVENT_DEDUPE_WINDOW,
     CMD_ALARM_SYNC,
     CMD_BRIGHTNESS,
     CMD_COLOR,
@@ -104,9 +105,12 @@ from .const import (
     RESP_DEVICE_PERMISSION,
     RESP_LIGHT_TIMER_END,
     RESP_MOONLIGHT_TIMER_END,
+    RESP_POWER_BUTTON,
     RESP_SETTINGS_FROM_DEVICE,
     RESP_SETTINGS_SYNC,
+    RESP_STATUS,
     STATUS_DELAY,
+    STATUS_HARDWARE_MODE,
     SUPPORTED_EFFECTS,
     THERAPY_USER_UNKNOWN,
     TURN_OFF_DELAY,
@@ -231,6 +235,7 @@ class BeurerInstance:
         self._last_unknown_notification: str | None = None
         self._last_notification_version: int | None = None
         self._heartbeat_count: int = 0
+        self._last_button_event: float = 0.0
         self._timer_active: bool = False
         self._timer_minutes: int | None = None
         self._device_permission_granted: bool = False
@@ -1845,12 +1850,45 @@ class BeurerInstance:
         LOGGER.debug("Device off notification")
         return changed
 
+    def _handle_power_button(self) -> None:
+        """Toggle the known state after the lamp's own power button was pressed.
+
+        The packet does not say whether the lamp went on or off, and the lamp
+        answers status queries with 04 D0 FF until it leaves local control, so
+        the new state is inferred from the old one. The button lights the
+        native white LEDs.
+        """
+        now = time.monotonic()
+        if now - self._last_button_event < BUTTON_EVENT_DEDUPE_WINDOW:
+            LOGGER.debug("Ignoring repeated power button event from %s", self._mac)
+            return
+        self._last_button_event = now
+        self._last_seen = time.time()
+
+        if self.is_on:
+            LOGGER.info("Power button on %s: lamp switched off locally", self._mac)
+            self._end_therapy_and_emit()
+            self._light_on = False
+            self._color_on = False
+            self._timer_active = False
+            self._timer_minutes = None
+        else:
+            LOGGER.info("Power button on %s: lamp switched on locally", self._mac)
+            self._light_on = True
+            self._color_on = False
+            self._mode = ColorMode.WHITE
+
     async def _dispatch_command_response(self, resp_cmd: int, data: bytearray) -> bool:
         """Dispatch special command responses (timer end, permission, settings, WL90).
 
         Returns:
             True if the notification was fully handled and no further processing needed.
         """
+        if resp_cmd == RESP_POWER_BUTTON:
+            self._handle_power_button()
+            await self._trigger_update()
+            return True
+
         # Timer end notifications (from APK: 0xEB=light, 0xEC=moonlight)
         if resp_cmd in (RESP_LIGHT_TIMER_END, RESP_MOONLIGHT_TIMER_END):
             timer_type = "light" if resp_cmd == RESP_LIGHT_TIMER_END else "moonlight"
@@ -1957,10 +1995,17 @@ class BeurerInstance:
         # Check payload length for heartbeat/ACK packets
         payload_len = data[6] if len(data) > 6 else 0
         if payload_len < 0x08:
-            LOGGER.debug(
-                "Short payload (%d bytes), likely ACK/heartbeat - not updating state",
-                payload_len,
-            )
+            if data[7] == RESP_STATUS and data[8] == STATUS_HARDWARE_MODE:
+                # Not "off": the lamp sends this while lit from its own button too.
+                LOGGER.debug(
+                    "%s is under local control (status D0 FF) - keeping last state",
+                    self._mac,
+                )
+            else:
+                LOGGER.debug(
+                    "Short payload (%d bytes), likely ACK/heartbeat - not updating state",
+                    payload_len,
+                )
             self._last_seen = time.time()
             self._heartbeat_count += 1
             if not self._available:

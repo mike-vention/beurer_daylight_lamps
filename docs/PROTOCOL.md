@@ -94,19 +94,30 @@ Key classes in the APK:
 
 | Payload Len (Byte 6) | Type | Description |
 |----------------------|------|-------------|
-| `0x04` | ACK/Heartbeat | Short packet, no status data, ignore for state |
+| `0x04` | Local control | `D0 FF`: no status data; leave the state unchanged |
+| `0x06` | Power button | `E8 00 00 00`: the lamp's own button was pressed |
 | `0x08` | White Status | Contains on/off and brightness |
 | `0x0C` | RGB Status | Contains on/off, brightness, RGB, effect |
 
-### Example: Short ACK Packet (ignore for state)
+### Power button and local control (TL100, observed 2026-12-01)
+
+A press of the lamp's power button sends `feef0c0babbb06e8000000ee550d0a`
+(`E8`), whether it switches the lamp on or off; the packet does not say which.
+About 2 s later the lamp drops the BLE connection. After reconnecting, it
+answers every status query (`0x30`) with the short packet below, lit or dark,
+and ignores mode, color, brightness and off commands as well as the permission
+query. This lasted at least an hour in one case; what ends it is not known yet.
+A client can only toggle its known state on `E8`.
+
+### Example: Local-control status (no state data)
 
 ```
 feef0c09abbb04d0ff2b550d0a
 │    │ │ │  │ │ │ │ └────── Trailer (55 0D 0A)
 │    │ │ │  │ │ │ └──────── Checksum (0x2B)
-│    │ │ │  │ │ └────────── (not version - short packet!)
-│    │ │ │  │ └──────────── Unknown (0xD0)
-│    │ │ │  └────────────── Payload Len: 0x04 = ACK (ignore!)
+│    │ │ │  │ │ └────────── 0xFF: no channel data (lamp under local control)
+│    │ │ │  │ └──────────── 0xD0: status response
+│    │ │ │  └────────────── Payload Len: 0x04 (no state - do not read on/off from it)
 │    │ │ └───────────────── Magic: 0xAB 0xBB (response)
 │    │ └─────────────────── Unknown (0x09)
 │    └───────────────────── Length (0x0C = 12)

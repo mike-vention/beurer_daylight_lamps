@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.2] - 2026-12-01
+
+### Fixed
+
+- **Light stayed "on" after the lamp's own power button switched it off**: a press of the TL100 power button sends `E8` and the lamp drops the link about 2 s later. The integration treated `E8` as a heartbeat, kept the old state and showed the lamp lit for as long as the lamp stayed under local control (an hour or more). `E8` now toggles the known state (off when lit, native white on when dark); copies of one press within 0.5 s count once.
+- **`04 D0 FF` documented as a plain ACK**: the lamp sends it in reply to status queries while under local control after a button press, both lit and dark. It carries no state; it is logged as local control and leaves the state unchanged.
+
 ## [1.37.1] - 2026-11-21
 
 ### Fixed

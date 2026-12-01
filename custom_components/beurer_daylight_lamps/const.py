@@ -6,7 +6,7 @@ import logging
 from typing import Final
 
 DOMAIN: Final = "beurer_daylight_lamps"
-VERSION: Final = "1.37.1"
+VERSION: Final = "1.37.2"
 
 # Color temperature at or above which light.turn_on and presets use the native
 # white LEDs (TL100 daylight is 5300 K) instead of emulating it with RGB.
@@ -38,6 +38,12 @@ CMD_TIMER_TOGGLE: Final = 0x38  # Toggle timer on/off: 0x38 MODE
 # Used to identify response type before version-based routing
 RESP_DEVICE_PERMISSION: Final = 0xF0  # Device permission response (value must be 2)
 RESP_STATUS: Final = 0xD0  # Status query response (normal)
+# Status response with no channel data (payload 04 D0 FF): the lamp is under
+# local control after its own button was pressed and does not report state.
+STATUS_HARDWARE_MODE: Final = 0xFF
+# Physical power button pressed (TL100; sent once or in a short burst). The
+# lamp toggles itself and drops the BLE link about 2 s later.
+RESP_POWER_BUTTON: Final = 0xE8
 RESP_SETTINGS_FROM_DEVICE: Final = 0xE2  # Settings read response
 RESP_SETTINGS_SYNC: Final = 0xF2  # Settings write confirmation
 RESP_LIGHT_TIMER_END: Final = 0xEB  # Light/white timer expired
@@ -106,6 +112,9 @@ MODE_SWITCH_SETTLE_DELAY: Final = 1.0
 EFFECT_DELAY: Final = 0.5  # Delay after effect changes
 STATUS_DELAY: Final = 0.2  # Delay after status request
 TURN_OFF_DELAY: Final = 0.15  # Short delay after turn off sequence
+# Copies of one button press arrive within milliseconds; a second real press
+# takes longer than this.
+BUTTON_EVENT_DEDUPE_WINDOW: Final = 0.5
 # Wait after BLE connect before the first GATT op. Beurer firmware aborts
 # the GATT subscribe ("changed connection status while waiting for
 # BluetoothGATTNotifyResponse") if issued immediately after the link is

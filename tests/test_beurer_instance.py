@@ -2164,3 +2164,92 @@ def test_ha_brightness_to_percent(brightness: int, percent: int) -> None:
     )
 
     assert ha_brightness_to_percent(brightness) == percent
+
+
+class TestPowerButtonAndLocalControl:
+    """The lamp's own power button (0xE8) and local-control status (04 D0 FF).
+
+    Packets captured from a TL100: after a button press the lamp sends
+    E8, drops the link, and answers every status query with 04 D0 FF until it
+    leaves local control, whether it is lit or not.
+    """
+
+    BUTTON = bytes.fromhex("feef0c0babbb06e8000000ee550d0a")
+    LOCAL_CONTROL = bytes.fromhex("feef0c09abbb04d0ff2b550d0a")
+
+    @pytest.fixture
+    def instance(self):
+        """Create an available instance."""
+        from custom_components.beurer_daylight_lamps.beurer_daylight_lamps import (
+            BeurerInstance,
+        )
+
+        device = MagicMock()
+        device.address = "AA:BB:CC:DD:EE:FF"
+        device.name = "TL100"
+        lamp = BeurerInstance(device)
+        lamp._available = True
+        return lamp
+
+    @pytest.mark.asyncio
+    async def test_button_turns_lit_lamp_off(self, instance):
+        """A press while RGB is lit reports the lamp off and refreshes HA."""
+        instance._color_on = True
+        instance._mode = ColorMode.RGB
+        callback = MagicMock()
+        instance.set_update_callback(callback)
+
+        await instance._handle_notification(MagicMock(), bytearray(self.BUTTON))
+
+        assert instance.is_on is False
+        assert instance._light_on is False
+        assert instance._color_on is False
+        callback.assert_called()
+
+    @pytest.mark.asyncio
+    async def test_button_turns_dark_lamp_on_in_white(self, instance):
+        """A press while off reports native white on, keeping its brightness."""
+        instance._brightness = 128
+
+        await instance._handle_notification(MagicMock(), bytearray(self.BUTTON))
+
+        assert instance.is_on is True
+        assert instance._light_on is True
+        assert instance._color_on is False
+        assert instance.color_mode == ColorMode.WHITE
+        assert instance.white_brightness == 128
+
+    @pytest.mark.asyncio
+    async def test_button_burst_counts_once(self, instance):
+        """Copies of one press must not toggle the state back."""
+        instance._light_on = True
+
+        for _ in range(3):
+            await instance._handle_notification(MagicMock(), bytearray(self.BUTTON))
+
+        assert instance.is_on is False
+
+    @pytest.mark.asyncio
+    async def test_second_press_after_window_toggles_again(self, instance):
+        """A real second press (outside the burst window) switches back on."""
+        instance._light_on = True
+
+        await instance._handle_notification(MagicMock(), bytearray(self.BUTTON))
+        instance._last_button_event -= 1.0  # the next press comes a second later
+        await instance._handle_notification(MagicMock(), bytearray(self.BUTTON))
+
+        assert instance.is_on is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("light_on", "color_on"), [(True, False), (False, True), (False, False)]
+    )
+    async def test_local_control_status_keeps_state(self, instance, light_on, color_on):
+        """04 D0 FF carries no state: neither 'off' nor 'on' may be read from it."""
+        instance._light_on = light_on
+        instance._color_on = color_on
+
+        await instance._handle_notification(MagicMock(), bytearray(self.LOCAL_CONTROL))
+
+        assert instance._light_on is light_on
+        assert instance._color_on is color_on
